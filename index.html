@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Éditeur Markdown Toast UI + KaTeX</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ToastUI Editor + KaTeX (auto-render)</title>
 
-<!-- CSS Toast UI Editor -->
+<!-- Toast UI Editor CSS -->
 <link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/toastui-editor.min.css" />
-<!-- CSS KaTeX -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.4/dist/katex.min.css" />
+
+<!-- KaTeX CSS (nécessaire pour l'affichage) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
 
 <style>
   body {
@@ -32,47 +33,89 @@
     color: white;
     border-radius: 4px;
   }
-  button:hover {
-    background-color: #0056b3;
-  }
-  /* KaTeX styling */
-  .toastui-editor-contents .katex {
-    font-size: 1.1em;
-  }
+  button:hover { background-color: #0056b3; }
+  /* un petit réglage pour que les formules aient une taille lisible */
+  .toastui-editor-contents .katex { font-size: 1.05em; }
 </style>
 </head>
 <body>
 
-<h1>Éditeur Markdown Toast UI + KaTeX</h1>
+<h1>Éditeur Markdown Toast UI</h1>
 
 <div id="editor"></div>
 
 <button id="downloadBtn">Télécharger le Markdown</button>
 
-<!-- Librairies JS -->
-<script src="https://cdn.jsdelivr.net/npm/markdown-it@13.0.1/dist/markdown-it.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/markdown-it-katex@3.0.0/dist/markdown-it-katex.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@toast-ui/editor@latest/toastui-editor-all.min.js"></script>
+<!-- Toast UI Editor JS -->
+<script src="https://uicdn.toast.com/editor/latest/toastui-editor-all.min.js"></script>
+
+<!-- KaTeX + auto-render (auto-render vient après katex) -->
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
 
 <script>
-  // Configure markdown-it with KaTeX plugin
-  const md = window.markdownit({
-    html: true,
-    linkify: true,
-    typographer: true
-  }).use(window.markdownitKatex);
-
-  // Initialize Toast UI Editor with markdown-it
+  // --- Initialisation Toast UI (strictement comme ton code de base) ---
   const editor = new toastui.Editor({
     el: document.querySelector('#editor'),
     height: '600px',
     initialEditType: 'markdown',
     previewStyle: 'vertical',
-    useCommandShortcut: true,
-    markdownit: md,
+    useCommandShortcut: true
   });
 
-  // Download markdown content on button click
+  // --- Fonction d'application KaTeX sur la preview ---
+  // On cherche la zone rendu HTML de la preview (sélecteur robuste)
+  function findPreviewElement() {
+    // Toast UI place le HTML rendu dans des éléments avec ces classes ; on cible l'un d'eux sous #editor
+    return document.querySelector('#editor .toastui-editor-contents')
+        || document.querySelector('#editor .toastui-editor-md-preview')
+        || document.querySelector('#editor .toastui-editor-preview')
+        || document.querySelector('.toastui-editor-contents');
+  }
+
+  // Débounce simple pour ne pas spammer
+  let katexTimeout = null;
+  function renderKaTeXInPreview() {
+    const preview = findPreviewElement();
+    if (!preview || typeof renderMathInElement !== 'function') return;
+    // clear previous timeout and schedule render
+    clearTimeout(katexTimeout);
+    katexTimeout = setTimeout(() => {
+      try {
+        renderMathInElement(preview, {
+          // délimiteurs : d'abord les blocks, puis inline
+          delimiters: [
+            {left: '$$', right: '$$', display: true},
+            {left: '\\[', right: '\\]', display: true},
+            {left: '$', right: '$', display: false},
+            {left: '\\(', right: '\\)', display: false}
+          ],
+          // ne pas lever d'erreur si syntaxe invalide
+          throwOnError: false,
+          // ignore certains éléments si nécessaire (par défaut)
+          // ignoredTags: ["script","noscript","style","textarea","pre","code"]
+        });
+      } catch (err) {
+        // sécurité : on ne veut pas casser l'éditeur si KaTeX plante
+        console.warn('KaTeX render error:', err);
+      }
+    }, 120); // délai court pour laisser Toast UI finir le rendu
+  }
+
+  // Appeler au démarrage (après petit délai pour que preview existe)
+  setTimeout(renderKaTeXInPreview, 200);
+
+  // Écouter les changements dans l'éditeur pour relancer le rendu KaTeX
+  // 'change' est le bon event pour Toast UI (se déclenche quand le markdown change)
+  editor.on('change', () => {
+    renderKaTeXInPreview();
+  });
+
+  // Aussi, si tu switches manuellement le style de preview (optionnel), on peut relancer
+  // (échappatoire si l'API expose un event spécifique ; ici on relève périodiquement)
+  // setInterval(renderKaTeXInPreview, 2000); // [optionnel - pas activé]
+
+  // --- Bouton téléchargement Markdown (exactement comme avant) ---
   document.getElementById('downloadBtn').addEventListener('click', () => {
     const markdown = editor.getMarkdown();
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
